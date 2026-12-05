@@ -353,7 +353,6 @@ export interface AppState {
   locPerm: 'prompt' | 'granted' | 'denied'
   selectedCampaignId: string | null
   compareIds: string[]
-  saved: string[]
   filters: Filters
   viewMode: 'list' | 'map'
   onboard: OnboardState
@@ -386,7 +385,6 @@ export type AppAction =
   | { type: 'DENY_LOCATION' }
   | { type: 'OPEN_CLIENT_CHAT'; client: { name: string; avatar: string } }
   | { type: 'OPEN_CAMPAIGN'; id: string }
-  | { type: 'TOGGLE_SAVE'; id: string }
   | { type: 'TOGGLE_COMPARE'; id: string }
   | { type: 'SET_FILTER'; patch: Partial<Filters> }
   | { type: 'APPLY_FILTERS'; filters: Filters }

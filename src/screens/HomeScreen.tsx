@@ -6,7 +6,7 @@ import { useAppStore } from '@/store/appStore'
 import { DISCIPLINE_CONFIG } from '@/data/creators'
 import { inr } from '@/data/constants'
 import { CreatorPipelineHome } from './CreatorPipelineHome'
-import { useHomeCreators } from '@/hooks/useCreators'
+import { useHomeCreators, useSavedCreators, useToggleFavorite } from '@/hooks/useCreators'
 import { useMyBookings } from '@/hooks/useBookings'
 import { ReviewModal } from '@/components/review/ReviewModal'
 import type { Creator } from '@/types/bindings'
@@ -17,7 +17,10 @@ export function HomeScreen() {
   const isCreator = useAppStore(s => s.isCreator)
   const campaigns = useAppStore(s => s.campaigns)
   const userName = useAppStore(s => s.user?.name)
-  const savedCount = useAppStore(s => s.saved.length)
+  const { data: savedCreators = [] } = useSavedCreators(isAuthed && !isCreator)
+  const toggleFavorite = useToggleFavorite()
+  const savedIds = useMemo(() => new Set(savedCreators.map(s => s.creator_id)), [savedCreators])
+  const savedCount = savedCreators.length
   const lastBooking = useAppStore(s => s.lastBooking)
   const dispatch = useAppStore(s => s.dispatch)
 
@@ -246,7 +249,19 @@ export function HomeScreen() {
           ) : (
             <div className="flex gap-3 overflow-x-auto no-scrollbar px-5 pb-2 md:grid md:grid-cols-3 lg:grid-cols-4 md:gap-4 md:overflow-visible md:px-5">
               {featured.map(c => (
-                <CreatorCardLarge key={c.id} c={c} onOpen={() => dispatch({ type: 'OPEN_CREATOR', id: c.handle || c.id })} />
+                <CreatorCardLarge
+                  key={c.id}
+                  c={c}
+                  isSaved={savedIds.has(c.id)}
+                  onOpen={() => dispatch({ type: 'OPEN_CREATOR', id: c.handle || c.id })}
+                  onToggleSave={() => {
+                    if (!isAuthed) {
+                      dispatch({ type: 'GO', screen: 'login' })
+                      return
+                    }
+                    toggleFavorite.mutate(c.id)
+                  }}
+                />
               ))}
             </div>
           )}
@@ -263,7 +278,19 @@ export function HomeScreen() {
             </div>
             <div className="flex gap-3 overflow-x-auto no-scrollbar px-5 pb-2 md:grid md:grid-cols-3 lg:grid-cols-4 md:gap-4 md:overflow-visible md:px-5">
               {rising.map(c => (
-                <CreatorCardLarge key={c.id} c={c} onOpen={() => dispatch({ type: 'OPEN_CREATOR', id: c.handle || c.id })} />
+                <CreatorCardLarge
+                  key={c.id}
+                  c={c}
+                  isSaved={savedIds.has(c.id)}
+                  onOpen={() => dispatch({ type: 'OPEN_CREATOR', id: c.handle || c.id })}
+                  onToggleSave={() => {
+                    if (!isAuthed) {
+                      dispatch({ type: 'GO', screen: 'login' })
+                      return
+                    }
+                    toggleFavorite.mutate(c.id)
+                  }}
+                />
               ))}
             </div>
           </div>

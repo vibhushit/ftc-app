@@ -21,8 +21,6 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(get_creators))
         .route("/filters", get(crate::routes::filters::get_discovery_filters))
-        .route("/saved", get(get_saved_creators))
-        .route("/saved/:id", post(toggle_save_creator))
         .route("/check-handle", get(check_handle_availability))
         .route("/handle/:handle", get(get_creator_by_handle))
         .route("/:id", get(get_creator_by_id))
@@ -717,16 +715,6 @@ async fn onboard_creator(
         axum::http::StatusCode::SERVICE_UNAVAILABLE,
         Json(json!({ "error": "Database not connected" }))
     ))
-}
-
-async fn get_saved_creators() -> Json<Vec<String>> {
-    tracing::info!("🔖 GET /api/creators/saved -> Fetching bookmarked creators");
-    Json(vec![])
-}
-
-async fn toggle_save_creator(Path(id): Path<String>) -> Json<Value> {
-    tracing::info!("🔖 POST /api/creators/saved/{} -> Toggling bookmark", id);
-    Json(json!({ "success": true, "creator_id": id }))
 }
 
 async fn get_creator_availability(Path(id): Path<String>) -> Json<Value> {

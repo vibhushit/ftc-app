@@ -6,7 +6,7 @@ import { useAppStore } from '@/store/appStore'
 import { DISCIPLINE_CONFIG } from '@/data/creators'
 import { pic } from '@/data/constants'
 import { cn } from '@/utils'
-import { useCreatorSearch } from '@/hooks/useCreators'
+import { useCreatorSearch, useSavedCreators, useToggleFavorite } from '@/hooks/useCreators'
 import { supabaseAvailable } from '@/lib/supabase'
 import type { Tier, Verification, Gender, Creator } from '@/types'
 
@@ -60,7 +60,9 @@ export function DiscoverScreen() {
   const isAuthed = useAppStore(s => s.isAuthed)
   const filters = useAppStore(s => s.filters)
   const viewMode = useAppStore(s => s.viewMode)
-  const saved = useAppStore(s => s.saved)
+  const { data: savedCreators = [] } = useSavedCreators(isAuthed)
+  const toggleFavorite = useToggleFavorite()
+  const savedIds = useMemo(() => new Set(savedCreators.map(s => s.creator_id)), [savedCreators])
   const dispatch = useAppStore(s => s.dispatch)
   const [query, setQuery] = useState('')
 
@@ -177,14 +179,14 @@ export function DiscoverScreen() {
                   <CreatorCardRow
                     key={c.id}
                     c={c}
-                    isSaved={saved.includes(c.id)}
+                    isSaved={savedIds.has(c.id)}
                     onOpen={() => dispatch({ type: 'OPEN_CREATOR', id: c.handle || c.id })}
                     onToggleSave={() => {
                       if (!isAuthed) {
                         dispatch({ type: 'GO', screen: 'login' })
                         return
                       }
-                      dispatch({ type: 'TOGGLE_SAVE', id: c.id })
+                      toggleFavorite.mutate(c.id)
                     }}
                   />
                 ))}
@@ -195,7 +197,15 @@ export function DiscoverScreen() {
                   <CreatorCardLarge
                     key={c.id}
                     c={c}
+                    isSaved={savedIds.has(c.id)}
                     onOpen={() => dispatch({ type: 'OPEN_CREATOR', id: c.handle || c.id })}
+                    onToggleSave={() => {
+                      if (!isAuthed) {
+                        dispatch({ type: 'GO', screen: 'login' })
+                        return
+                      }
+                      toggleFavorite.mutate(c.id)
+                    }}
                   />
                 ))}
               </div>

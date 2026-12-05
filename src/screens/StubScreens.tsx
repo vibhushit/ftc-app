@@ -8,6 +8,7 @@ import { useAppStore } from '@/store/appStore'
 import { cn, shareOrCopy, getProfileUrl, normalizeHandle } from '@/utils'
 import { signOutCleanly } from '@/lib/api/auth'
 import { useBodyScrollLock } from '@/hooks/useBodyScrollLock'
+import { useSavedCreators } from '@/hooks/useCreators'
 
 const INBOX: Array<{ id: string; name: string; avatar: string; last: string; time: string; unread: number; online: boolean }> = []
 
@@ -127,7 +128,8 @@ export function MeScreen() {
   const hasCreatorProfile = useAppStore(s => s.hasCreatorProfile)
   const creatorBookingsCount = useAppStore(s => s.creatorBookings.length)
   const lastBooking = useAppStore(s => s.lastBooking)
-  const savedCount = useAppStore(s => s.saved.length)
+  const { data: savedCreators = [] } = useSavedCreators(isAuthed && !isC)
+  const savedCount = savedCreators.length
   const supabaseUserId = useAppStore(s => s.supabaseUserId)
   const selectedCreatorId = useAppStore(s => s.selectedCreatorId)
   const dispatch = useAppStore(s => s.dispatch)
@@ -598,18 +600,6 @@ export function NotificationsScreen() {
       <div className="flex items-center gap-2 mb-4">
         <button onClick={() => dispatch({ type: 'BACK' })}><ArrowLeft size={20} /></button>
         <h1 className="font-display text-2xl">Notifications</h1>
-      </div>
-    </div>
-  )
-}
-
-export function SavedScreen() {
-  const dispatch = useAppStore(s => s.dispatch)
-  return (
-    <div className="flex-1 flex flex-col bg-bone p-5 overflow-hidden">
-      <div className="flex items-center gap-2 mb-4">
-        <button onClick={() => dispatch({ type: 'BACK' })}><ArrowLeft size={20} /></button>
-        <h1 className="font-display text-2xl">Saved Creators</h1>
       </div>
     </div>
   )

@@ -12,7 +12,7 @@ import { useAppStore } from '@/store/appStore'
 import { apiClient } from '@/services/apiClient'
 import { inr } from '@/data/constants'
 import { cn, shareOrCopy, formatSlotRange12h, getProfileUrl, normalizeSocialUrl, formatReviewDate } from '@/utils'
-import { useCreator, useCreatorServices, useMonthAvailability, useCreatorReviews } from '@/hooks/useCreators'
+import { useCreator, useCreatorServices, useMonthAvailability, useCreatorReviews, useSavedCreators, useToggleFavorite } from '@/hooks/useCreators'
 import { ReviewerProfileModal } from '@/components/review/ReviewerProfileModal'
 import type { Review } from '@/types/bindings'
 import type { CreatorWithUser } from '@/lib/database.types'
@@ -148,6 +148,8 @@ export function CreatorDetailScreen() {
 
   // Live verified reviews for this creator profile
   const { data: reviewsSummary } = useCreatorReviews(c?.id || null)
+  const { data: savedCreators = [] } = useSavedCreators(state.isAuthed)
+  const toggleFavorite = useToggleFavorite()
   const [selectedReviewer, setSelectedReviewer] = useState<Review | null>(null)
   const liveReviews = reviewsSummary?.reviews || []
   const displayReviewsCount = reviewsSummary ? reviewsSummary.review_count : (c?.reviews || 0)
@@ -317,7 +319,7 @@ export function CreatorDetailScreen() {
     </div>
   )
 
-  const isSaved = state.saved.includes(c.id)
+  const isSaved = savedCreators.some(s => s.creator_id === c.id)
   const isOwnProfile = !!(
     (state.supabaseUserId && c.id === state.supabaseUserId) ||
     (state.isCreator && state.user?.handle && c.handle.toLowerCase() === state.user.handle.replace(/^@+/, '').toLowerCase()) ||
@@ -851,7 +853,7 @@ export function CreatorDetailScreen() {
                 dispatch({ type: 'GO', screen: 'login' })
                 return
               }
-              dispatch({ type: 'TOGGLE_SAVE', id: c.id })
+              toggleFavorite.mutate(c.id)
             }}
             className="tap pointer-events-auto w-10 h-10 rounded-full bg-paper/90 backdrop-blur grid place-items-center shadow-md cursor-pointer"
             title={!state.isAuthed ? 'Sign in to save' : undefined}

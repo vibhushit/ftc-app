@@ -7,18 +7,31 @@ import { cn } from '@/utils'
 interface CreatorCardLargeProps {
   c: Creator | any
   onOpen: () => void
+  isSaved?: boolean
+  onToggleSave?: () => void
 }
 
-export const CreatorCardLarge = memo(function CreatorCardLarge({ c, onOpen }: CreatorCardLargeProps) {
+export const CreatorCardLarge = memo(function CreatorCardLarge({ c, onOpen, isSaved, onToggleSave }: CreatorCardLargeProps) {
   const coverImage = c.portfolio?.[0] ?? c.portfolio_urls?.[0] ?? 'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?auto=format&fit=crop&w=800&q=80'
-  const rating = c.rating ?? 4.8
+  const rating = c.rating ?? c.avg_rating ?? 5.0
   const reviews = c.reviews ?? c.review_count ?? 0
   const startingAt = c.startingAt ?? c.starting_at ?? 12000
   const area = c.area ?? c.locality ?? 'Central'
   const isVerified = c.verified || c.verification === 'vetted' || c.verification === 'id'
 
   return (
-    <button onClick={onOpen} className={cn('tap shrink-0 w-[240px] md:w-full md:shrink text-left group')}>
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={onOpen}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          onOpen()
+        }
+      }}
+      className={cn('tap shrink-0 w-[240px] md:w-full md:shrink text-left group cursor-pointer')}
+    >
       <div className="relative aspect-[3/4] rounded-2xl overflow-hidden bg-bone">
         <img
           src={coverImage}
@@ -34,10 +47,15 @@ export const CreatorCardLarge = memo(function CreatorCardLarge({ c, onOpen }: Cr
           )}
         </div>
         <button
-          onClick={e => e.stopPropagation()}
-          className="absolute top-3 right-3 w-8 h-8 rounded-full bg-paper/90 backdrop-blur grid place-items-center"
+          type="button"
+          onClick={e => {
+            e.stopPropagation()
+            onToggleSave?.()
+          }}
+          className="tap absolute top-3 right-3 w-8 h-8 rounded-full bg-paper/90 backdrop-blur grid place-items-center cursor-pointer hover:bg-paper transition-colors"
+          aria-label={isSaved ? 'Remove from saved creators' : 'Save creator'}
         >
-          <Heart size={13} />
+          <Heart size={13} className={isSaved ? 'fill-danger text-danger' : 'text-obsidian'} />
         </button>
         <div className="absolute bottom-0 inset-x-0 p-3 bg-gradient-to-t from-obsidian/90 to-transparent text-paper">
           <div className="text-[10px] font-mono uppercase tracking-[0.14em] opacity-80">{c.discipline}</div>
@@ -57,6 +75,6 @@ export const CreatorCardLarge = memo(function CreatorCardLarge({ c, onOpen }: Cr
           <MapPin size={10} /> {area}, {c.city}
         </div>
       </div>
-    </button>
+    </div>
   )
 })

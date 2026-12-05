@@ -25,7 +25,6 @@ const DEFAULT_STATE: AppState = {
   locPerm: 'prompt',
   selectedCampaignId: null,
   compareIds: [],
-  saved: [],
   filters: DEFAULT_FILTERS,
   viewMode: 'list',
   onboard: {
@@ -83,8 +82,6 @@ function reduce(state: AppState, action: AppAction): AppState {
       return { ...state, prevScreen: state.screen, screen: 'chat', activeTab: 'inbox', selectedClient: action.client }
     case 'OPEN_CAMPAIGN':
       return { ...state, prevScreen: state.screen, screen: 'campaignDetail', selectedCampaignId: action.id }
-    case 'TOGGLE_SAVE':
-      return { ...state, saved: state.saved.includes(action.id) ? state.saved.filter(x => x !== action.id) : [...state.saved, action.id] }
     case 'TOGGLE_COMPARE': {
       const has = state.compareIds.includes(action.id)
       const next = has ? state.compareIds.filter(x => x !== action.id) : state.compareIds.length < 3 ? [...state.compareIds, action.id] : state.compareIds

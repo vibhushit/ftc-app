@@ -144,11 +144,12 @@ export function useRemovePortfolioUrl() {
 }
 
 // ─── Favorites ────────────────────────────────────────────────────────────────
-export function useSavedCreators() {
+export function useSavedCreators(enabled = true) {
   return useQuery({
     queryKey: CREATOR_KEYS.saved,
     queryFn:  favoritesApi.getMyFavorites,
     staleTime: 60_000,
+    enabled,
   })
 }
 
@@ -156,7 +157,47 @@ export function useToggleFavorite() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (creatorId: string) => favoritesApi.toggleFavorite(creatorId),
-    onSuccess:  () => {
+    onMutate: async (creatorId: string) => {
+      await qc.cancelQueries({ queryKey: CREATOR_KEYS.saved })
+      const previous = qc.getQueryData<favoritesApi.SavedCreatorItem[]>(CREATOR_KEYS.saved)
+      qc.setQueryData<favoritesApi.SavedCreatorItem[]>(CREATOR_KEYS.saved, (old = []) => {
+        const exists = old.some((item) => item.creator_id === creatorId)
+        if (exists) {
+          return old.filter((item) => item.creator_id !== creatorId)
+        }
+        return [
+          {
+            creator_id: creatorId,
+            created_at: new Date().toISOString(),
+            id: creatorId,
+            handle: '',
+            name: 'Creator',
+            avatar_url: null,
+            discipline: 'Creator',
+            sub_skills: [],
+            city: '',
+            area: '',
+            starting_at: 0,
+            avg_rating: 5.0,
+            review_count: 0,
+            portfolio_urls: [],
+            verification: 'phone',
+            verified: false,
+            tagline: '',
+            travel_mode: 'both',
+            available_today: false,
+          },
+          ...old,
+        ]
+      })
+      return { previous }
+    },
+    onError: (_err, _creatorId, context) => {
+      if (context?.previous !== undefined) {
+        qc.setQueryData(CREATOR_KEYS.saved, context.previous)
+      }
+    },
+    onSettled: () => {
       qc.invalidateQueries({ queryKey: CREATOR_KEYS.saved })
     },
   })

@@ -24,8 +24,8 @@ import {
   MeScreen,
   FiltersScreen,
   NotificationsScreen,
-  SavedScreen,
 } from '@/screens/StubScreens'
+import { SavedScreen } from '@/screens/SavedScreen'
 import { cn } from '@/utils'
 import { PUBLIC_SCREENS, NO_SHELL_SCREENS } from '@/types'
 import type { Tab, Screen } from '@/types'

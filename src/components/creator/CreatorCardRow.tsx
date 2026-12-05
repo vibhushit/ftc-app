@@ -23,7 +23,18 @@ export const CreatorCardRow = memo(function CreatorCardRow({ c, onOpen, isSaved,
 
   return (
     <div className="px-5 py-4 bg-paper border-b border-line">
-      <button onClick={onOpen} className="tap w-full flex gap-3 text-left">
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={onOpen}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            onOpen()
+          }
+        }}
+        className="tap w-full flex gap-3 text-left cursor-pointer"
+      >
         <div className="relative w-24 h-32 rounded-xl overflow-hidden bg-bone shrink-0">
           <img src={coverImage} className="w-full h-full object-cover" alt={c.name} loading="lazy" />
           {isVerified && (
@@ -74,7 +85,7 @@ export const CreatorCardRow = memo(function CreatorCardRow({ c, onOpen, isSaved,
             <div className="text-[12px] font-semibold tnum">from {inr(startingAt)}</div>
           </div>
         </div>
-      </button>
+      </div>
     </div>
   )
 })
