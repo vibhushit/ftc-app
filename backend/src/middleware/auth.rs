@@ -1,7 +1,7 @@
 use axum::{
     async_trait,
     extract::FromRequestParts,
-    http::{header, request::Parts},
+    http::{header, request::Parts, HeaderMap},
 };
 use base64::engine::general_purpose::{STANDARD, URL_SAFE, URL_SAFE_NO_PAD};
 use base64::Engine;
@@ -93,5 +93,40 @@ where
             email: claims.email,
             role,
         })
+    }
+}
+
+/// Resolves a valid user UUID from the `Authorization: Bearer <jwt>` header.
+/// Validates JWT structure and `exp` timestamp if present.
+pub fn resolve_user_uuid_from_headers(headers: &HeaderMap) -> Option<String> {
+    let auth_val = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok())?;
+    let token = auth_val.strip_prefix("Bearer ").map(str::trim)?;
+    let parts: Vec<&str> = token.split('.').collect();
+    if parts.len() < 2 {
+        return None;
+    }
+
+    let payload_b64 = parts[1];
+    let decoded_bytes = URL_SAFE_NO_PAD
+        .decode(payload_b64)
+        .or_else(|_| URL_SAFE.decode(payload_b64))
+        .or_else(|_| STANDARD.decode(payload_b64))
+        .ok()?;
+
+    let claims: Claims = serde_json::from_slice(&decoded_bytes).ok()?;
+    if let Some(exp) = claims.exp {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as usize;
+        if now > exp {
+            return None;
+        }
+    }
+
+    if uuid::Uuid::parse_str(&claims.sub).is_ok() {
+        Some(claims.sub)
+    } else {
+        None
     }
 }

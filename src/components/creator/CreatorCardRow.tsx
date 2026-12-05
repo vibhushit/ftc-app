@@ -67,8 +67,8 @@ export const CreatorCardRow = memo(function CreatorCardRow({ c, onOpen, isSaved,
             <div className="flex items-center gap-2 text-[11px]">
               <div className="flex items-center gap-0.5">
                 <Star size={10} className="fill-obsidian text-obsidian" />
-                <span className="font-semibold tnum">{c.rating}</span>
-                <span className="text-obsidian/50">({reviews})</span>
+                <span className="font-semibold tnum">{reviews > 0 ? Number(c.rating ?? 5.0).toFixed(1) : 'New'}</span>
+                {reviews > 0 && <span className="text-obsidian/50">({reviews})</span>}
               </div>
             </div>
             <div className="text-[12px] font-semibold tnum">from {inr(startingAt)}</div>

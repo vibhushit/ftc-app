@@ -312,7 +312,7 @@ export function BookingsScreen() {
           creatorId={String(activeReviewBooking.creator_id || '')}
           creatorName={activeReviewBooking.creator?.name || activeReviewBooking.creatorName || 'Creator'}
           creatorAvatar={activeReviewBooking.creator?.avatar_url || activeReviewBooking.creatorAvatar || ''}
-          packageName={activeReviewBooking.pkg_name || activeReviewBooking.pkg || ''}
+          packageName={activeReviewBooking.service?.name || activeReviewBooking.pkg_name || activeReviewBooking.pkg || ''}
           sessionDate={formatBookingDate(activeReviewBooking.session_date) || undefined}
           onClose={() => setActiveReviewBooking(null)}
           onSuccess={(result) => {

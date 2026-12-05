@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Star, X, CheckCircle2, Loader2 } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/services/apiClient'
 import { useToast } from '@/components/ui/ToastNotification'
 import { cn } from '@/utils'
@@ -42,6 +43,7 @@ export function ReviewModal({
   onClose,
   onSuccess,
 }: ReviewModalProps) {
+  const qc = useQueryClient()
   const { showSuccess, showError } = useToast()
   const [rating, setRating] = useState<number>(0)
   const [hoverRating, setHoverRating] = useState<number>(0)
@@ -49,10 +51,19 @@ export function ReviewModal({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
   const [isSuccess, setIsSuccess] = useState<boolean>(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // Clear any pending close timer on unmount
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current)
+    }
+  }, [])
 
   // Reset state when opening modal
   useEffect(() => {
     if (isOpen) {
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current)
       setRating(0)
       setHoverRating(0)
       setComment('')
@@ -95,9 +106,15 @@ export function ReviewModal({
         title: 'Verified Review Published',
       })
 
+      qc.invalidateQueries({ queryKey: ['bookings'] })
+      qc.invalidateQueries({ queryKey: ['creators'] })
+      if (creatorId) {
+        qc.invalidateQueries({ queryKey: ['reviews', 'creator', creatorId] })
+      }
+
       const trimmedComment = comment.trim() || null
 
-      setTimeout(() => {
+      closeTimerRef.current = setTimeout(() => {
         onSuccess?.({
           reviewId: res.review_id,
           rating,

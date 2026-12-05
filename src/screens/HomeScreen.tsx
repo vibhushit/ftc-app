@@ -122,7 +122,7 @@ export function HomeScreen() {
                 </div>
                 <div className="min-w-0">
                   <div className="font-semibold text-[13px] text-amber-950 truncate">
-                    Your session with {pendingReviewBooking.creator_name || 'your creator'} is complete
+                    Your session with {pendingReviewBooking.creator?.name || pendingReviewBooking.creator_name || 'your creator'} is complete
                   </div>
                   <p className="text-[11.5px] text-amber-900/70 truncate">
                     Tap to rate your experience and support their profile.
@@ -315,12 +315,20 @@ export function HomeScreen() {
           isOpen={Boolean(reviewModalBooking)}
           bookingId={String(reviewModalBooking.id)}
           creatorId={String(reviewModalBooking.creator_id || '')}
-          creatorName={reviewModalBooking.creator_name || 'Creator'}
-          creatorAvatar={reviewModalBooking.creator_avatar || ''}
-          packageName={reviewModalBooking.pkg_name || ''}
-          sessionDate={reviewModalBooking.session_date || undefined}
+          creatorName={reviewModalBooking.creator?.name || reviewModalBooking.creator_name || 'Creator'}
+          creatorAvatar={reviewModalBooking.creator?.avatar_url || reviewModalBooking.creator_avatar || ''}
+          packageName={reviewModalBooking.service?.name || reviewModalBooking.pkg_name || ''}
+          sessionDate={
+            reviewModalBooking.session_date
+              ? new Date(reviewModalBooking.session_date).toLocaleDateString('en-IN', {
+                  day: 'numeric',
+                  month: 'short',
+                  year: 'numeric',
+                })
+              : undefined
+          }
           onClose={() => setReviewModalBooking(null)}
-          onSuccess={(result) => {
+          onSuccess={() => {
             if (reviewModalBooking) {
               setDismissedReviewBookingId(reviewModalBooking.id)
             }

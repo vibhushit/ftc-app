@@ -1,13 +1,12 @@
 use axum::{
     extract::{Path, State},
-    http::{header, HeaderMap},
+    http::HeaderMap,
     routing::{get, post},
     Json, Router,
 };
-use base64::engine::general_purpose::{STANDARD, URL_SAFE, URL_SAFE_NO_PAD};
-use base64::Engine;
 use serde_json::{json, Value};
 use crate::error::AppError;
+use crate::middleware::auth::resolve_user_uuid_from_headers as resolve_user_id;
 use crate::models::review::{BookingReviewResponse, CreateReviewPayload, CreatorReviewsSummary, Review};
 use crate::state::AppState;
 
@@ -18,41 +17,6 @@ pub fn router() -> Router<AppState> {
         .route("/booking/:id", get(get_booking_review))
 }
 
-/// Resolves user UUID from Supabase Bearer JWT token or FTC-User header
-fn resolve_user_id(headers: &HeaderMap) -> Option<String> {
-    if let Some(auth_val) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) {
-        if let Some(token) = auth_val.strip_prefix("Bearer ").map(str::trim) {
-            let parts: Vec<&str> = token.split('.').collect();
-            if parts.len() >= 2 {
-                let payload_b64 = parts[1];
-                let decoded_opt = URL_SAFE_NO_PAD
-                    .decode(payload_b64)
-                    .or_else(|_| URL_SAFE.decode(payload_b64))
-                    .or_else(|_| STANDARD.decode(payload_b64))
-                    .ok();
-
-                if let Some(decoded_bytes) = decoded_opt {
-                    if let Ok(val) = serde_json::from_slice::<Value>(&decoded_bytes) {
-                        if let Some(sub_str) = val.get("sub").and_then(|s| s.as_str()) {
-                            if uuid::Uuid::parse_str(sub_str).is_ok() {
-                                return Some(sub_str.to_string());
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if let Some(h) = headers.get("x-user-id").and_then(|v| v.to_str().ok()) {
-        if uuid::Uuid::parse_str(h).is_ok() {
-            return Some(h.to_string());
-        }
-    }
-
-    None
-}
-
 #[derive(sqlx::FromRow)]
 struct ReviewDbRow {
     id: uuid::Uuid,
@@ -60,10 +24,32 @@ struct ReviewDbRow {
     creator_id: uuid::Uuid,
     client_name: String,
     client_avatar: Option<String>,
+    client_city: Option<String>,
+    client_is_verified: bool,
+    client_joined_at: Option<String>,
     rating: i16,
     comment: Option<String>,
     package_name: Option<String>,
     created_at: Option<String>,
+}
+
+impl From<ReviewDbRow> for Review {
+    fn from(r: ReviewDbRow) -> Self {
+        Self {
+            id: r.id.to_string(),
+            booking_id: r.booking_id.map(|b| b.to_string()),
+            creator_id: r.creator_id.to_string(),
+            client_name: r.client_name,
+            client_avatar: r.client_avatar,
+            client_city: r.client_city,
+            client_is_verified: r.client_is_verified,
+            client_joined_at: r.client_joined_at,
+            rating: r.rating as u8,
+            comment: r.comment,
+            package_name: r.package_name,
+            created_at: r.created_at.unwrap_or_default(),
+        }
+    }
 }
 
 // ─── 1. CREATE REVIEW (POST /api/reviews) ──────────────────────────────────
@@ -86,8 +72,8 @@ async fn create_review(
         .filter(|c| !c.is_empty());
 
     if let Some(ref c) = trimmed_comment {
-        if c.len() > 1000 {
-            return Err(AppError::BadRequest("Review comment must not exceed 1000 characters".into()));
+        if c.chars().count() > 500 {
+            return Err(AppError::BadRequest("Review comment must not exceed 500 characters".into()));
         }
     }
 
@@ -166,7 +152,14 @@ async fn create_review(
     .bind(trimmed_comment)
     .fetch_one(&mut *tx)
     .await
-    .map_err(|e| AppError::InternalServerError(format!("Failed to insert review: {}", e)))?;
+    .map_err(|e| {
+        if let sqlx::Error::Database(ref db_err) = e {
+            if db_err.code().as_deref() == Some("23505") {
+                return AppError::Conflict("A review has already been submitted for this booking".into());
+            }
+        }
+        AppError::InternalServerError(format!("Failed to insert review: {}", e))
+    })?;
 
     // Atomic recalculation of creator profile avg_rating and review_count
     let _ = sqlx::query(
@@ -238,6 +231,9 @@ async fn get_creator_reviews(
             r.creator_id,
             COALESCE(u.name, 'Verified Client') as client_name,
             u.avatar_url as client_avatar,
+            NULLIF(TRIM(u.city), '') as client_city,
+            COALESCE(u.is_verified, false) as client_is_verified,
+            to_char(u.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as client_joined_at,
             r.rating,
             r.comment,
             s.name as package_name,
@@ -283,20 +279,7 @@ async fn get_creator_reviews(
         }
     };
 
-    let reviews = rows
-        .into_iter()
-        .map(|r| Review {
-            id: r.id.to_string(),
-            booking_id: r.booking_id.map(|b| b.to_string()),
-            creator_id: r.creator_id.to_string(),
-            client_name: r.client_name,
-            client_avatar: r.client_avatar,
-            rating: r.rating as u8,
-            comment: r.comment,
-            package_name: r.package_name,
-            created_at: r.created_at.unwrap_or_default(),
-        })
-        .collect();
+    let reviews = rows.into_iter().map(Review::from).collect();
 
     Ok(Json(CreatorReviewsSummary {
         creator_id: creator_uuid.to_string(),
@@ -309,8 +292,14 @@ async fn get_creator_reviews(
 // ─── 3. GET BOOKING REVIEW STATUS (GET /api/reviews/booking/:id) ────────────
 async fn get_booking_review(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Json<BookingReviewResponse>, AppError> {
+    let user_id = resolve_user_id(&headers)
+        .ok_or_else(|| AppError::Unauthorized("Authentication required to view booking review status".into()))?;
+    let caller_uuid = uuid::Uuid::parse_str(&user_id)
+        .map_err(|_| AppError::BadRequest("Invalid user UUID".into()))?;
+
     let booking_uuid = match uuid::Uuid::parse_str(&id) {
         Ok(u) => u,
         Err(_) => {
@@ -331,6 +320,20 @@ async fn get_booking_review(
         }
     };
 
+    // Verify caller is either the booking's client or creator
+    if let Some((consumer_id, creator_id)) = sqlx::query_as::<_, (uuid::Uuid, uuid::Uuid)>(
+        "SELECT consumer_id, creator_id FROM bookings WHERE id = $1"
+    )
+    .bind(booking_uuid)
+    .fetch_optional(pool)
+    .await
+    .map_err(|e| AppError::InternalServerError(format!("Database error checking booking: {}", e)))?
+    {
+        if consumer_id != caller_uuid && creator_id != caller_uuid {
+            return Err(AppError::Forbidden("You are not authorized to view this booking's review".into()));
+        }
+    }
+
     let row_opt = sqlx::query_as::<_, ReviewDbRow>(
         r#"
         SELECT 
@@ -339,6 +342,9 @@ async fn get_booking_review(
             r.creator_id,
             COALESCE(u.name, 'Verified Client') as client_name,
             u.avatar_url as client_avatar,
+            NULLIF(TRIM(u.city), '') as client_city,
+            COALESCE(u.is_verified, false) as client_is_verified,
+            to_char(u.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as client_joined_at,
             r.rating,
             r.comment,
             s.name as package_name,
@@ -359,17 +365,7 @@ async fn get_booking_review(
     match row_opt {
         Some(r) => Ok(Json(BookingReviewResponse {
             reviewed: true,
-            review: Some(Review {
-                id: r.id.to_string(),
-                booking_id: r.booking_id.map(|b| b.to_string()),
-                creator_id: r.creator_id.to_string(),
-                client_name: r.client_name,
-                client_avatar: r.client_avatar,
-                rating: r.rating as u8,
-                comment: r.comment,
-                package_name: r.package_name,
-                created_at: r.created_at.unwrap_or_default(),
-            }),
+            review: Some(Review::from(r)),
         })),
         None => Ok(Json(BookingReviewResponse {
             reviewed: false,

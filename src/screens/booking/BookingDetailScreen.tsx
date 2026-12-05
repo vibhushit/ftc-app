@@ -126,7 +126,7 @@ export function BookingDetailScreen() {
         showSuccess('Your booking request was accepted by the creator!')
       }
       if (liveBooking.status === 'completed' && initialBooking?.status !== 'completed') {
-        if (!isCreatorViewing) {
+        if (!isCreatorViewing && !localReviewRating && !(liveBooking as any).review_rating) {
           setShowReviewModal(true)
         }
       }
@@ -137,13 +137,13 @@ export function BookingDetailScreen() {
         })
       }
     }
-  }, [liveBooking?.status])
+  }, [liveBooking?.status, (liveBooking as any)?.review_rating])
 
   // Realtime Supabase logical replication channel
   useRealtimeBooking(bookingId || null, (updatedRow) => {
     if (updatedRow.status === 'completed' && b?.status !== 'completed') {
       showSuccess('Session marked complete by creator! Escrow payment released.')
-      if (!isCreatorViewing) {
+      if (!isCreatorViewing && !localReviewRating && !(b as any)?.review_rating) {
         setShowReviewModal(true)
       }
     }
@@ -275,18 +275,6 @@ export function BookingDetailScreen() {
   const isCancelled = status === 'cancelled' || status === 'declined'
   const isCompleted = status === 'completed'
   const isConfirmed = status === 'confirmed' || status === 'upcoming' || status === 'in_progress'
-
-  // Fetch review status for completed booking if not already loaded
-  useEffect(() => {
-    if (isCompleted && !isCreatorViewing && bookingId && localReviewRating === null) {
-      apiClient.getBookingReview(bookingId).then((res) => {
-        if (res.reviewed && res.review) {
-          setLocalReviewRating(res.review.rating)
-          setLocalReviewComment(res.review.comment)
-        }
-      }).catch((e) => console.warn('Failed to fetch review status:', e))
-    }
-  }, [isCompleted, isCreatorViewing, bookingId, localReviewRating])
   const curStage = isCompleted ? 2 : isConfirmed ? 1 : 0
   const createdRaw = (b.created_at as string) || (b.createdAt as string) || ''
   const confirmedRaw = (b.confirmed_at as string) || (b.confirmedAt as string) || ''
@@ -953,7 +941,6 @@ export function BookingDetailScreen() {
           setLocalReviewRating(result.rating)
           setLocalReviewComment(result.comment)
           qc.invalidateQueries({ queryKey: ['bookings'] })
-          qc.invalidateQueries({ queryKey: ['booking', bookingId] })
           setShowReviewModal(false)
         }}
       />

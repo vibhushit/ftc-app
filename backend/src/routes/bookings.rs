@@ -1,13 +1,12 @@
 use axum::{
     extract::{Path, State},
-    http::{header, HeaderMap},
+    http::HeaderMap,
     routing::{get, patch, post},
     Json, Router,
 };
-use base64::engine::general_purpose::{STANDARD, URL_SAFE, URL_SAFE_NO_PAD};
-use base64::Engine;
 use serde_json::{json, Value};
 use crate::error::AppError;
+use crate::middleware::auth::resolve_user_uuid_from_headers as resolve_user_id;
 use crate::models::booking::{Booking, CreateBookingPayload};
 use crate::state::AppState;
 
@@ -26,34 +25,6 @@ pub fn router() -> Router<AppState> {
         .route("/:id/pay-deposit", post(pay_deposit))
         .route("/:id/release-escrow", post(release_escrow))
         .route("/expire-pending", post(expire_pending_bookings))
-}
-
-/// Resolves user UUID from Supabase Bearer JWT token
-fn resolve_user_id(headers: &HeaderMap) -> Option<String> {
-    if let Some(auth_val) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) {
-        if let Some(token) = auth_val.strip_prefix("Bearer ").map(str::trim) {
-            let parts: Vec<&str> = token.split('.').collect();
-            if parts.len() >= 2 {
-                let payload_b64 = parts[1];
-                let decoded_opt = URL_SAFE_NO_PAD
-                    .decode(payload_b64)
-                    .or_else(|_| URL_SAFE.decode(payload_b64))
-                    .or_else(|_| STANDARD.decode(payload_b64))
-                    .ok();
-
-                if let Some(decoded_bytes) = decoded_opt {
-                    if let Ok(val) = serde_json::from_slice::<Value>(&decoded_bytes) {
-                        if let Some(sub_str) = val.get("sub").and_then(|s| s.as_str()) {
-                            if uuid::Uuid::parse_str(sub_str).is_ok() {
-                                return Some(sub_str.to_string());
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    None
 }
 
 // ─── 1. LIST BOOKINGS (REAL POSTGRESQL QUERY) ────────────────────────────────

@@ -13,6 +13,8 @@ import { apiClient } from '@/services/apiClient'
 import { inr } from '@/data/constants'
 import { cn, shareOrCopy, formatSlotRange12h, getProfileUrl, normalizeSocialUrl, formatReviewDate } from '@/utils'
 import { useCreator, useCreatorServices, useMonthAvailability, useCreatorReviews } from '@/hooks/useCreators'
+import { ReviewerProfileModal } from '@/components/review/ReviewerProfileModal'
+import type { Review } from '@/types/bindings'
 import type { CreatorWithUser } from '@/lib/database.types'
 import type { Tier, Verification, Gender, TravelMode, TravelRadius, Creator, BookingDraft } from '@/types'
 
@@ -146,6 +148,7 @@ export function CreatorDetailScreen() {
 
   // Live verified reviews for this creator profile
   const { data: reviewsSummary } = useCreatorReviews(c?.id || null)
+  const [selectedReviewer, setSelectedReviewer] = useState<Review | null>(null)
   const liveReviews = reviewsSummary?.reviews || []
   const displayReviewsCount = reviewsSummary ? reviewsSummary.review_count : (c?.reviews || 0)
   const displayRating = reviewsSummary ? reviewsSummary.rating : (c?.rating || 5.0)
@@ -1113,8 +1116,13 @@ export function CreatorDetailScreen() {
               {liveReviews.map((rev) => (
                 <div key={rev.id} className="p-4 rounded-2xl bg-paper border border-line space-y-2.5">
                   <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-8 h-8 rounded-full overflow-hidden bg-cream shrink-0 border border-line/60">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedReviewer(rev)}
+                      className="tap flex items-center gap-2.5 min-w-0 text-left group cursor-pointer"
+                      aria-label={`View ${rev.client_name}'s client info`}
+                    >
+                      <div className="w-8 h-8 rounded-full overflow-hidden bg-cream shrink-0 border border-line/60 group-hover:border-obsidian/40 transition-colors">
                         {rev.client_avatar ? (
                           <img src={rev.client_avatar} alt="" className="w-full h-full object-cover" />
                         ) : (
@@ -1124,7 +1132,7 @@ export function CreatorDetailScreen() {
                         )}
                       </div>
                       <div className="min-w-0">
-                        <div className="text-[13px] font-semibold text-obsidian truncate">
+                        <div className="text-[13px] font-semibold text-obsidian truncate group-hover:underline">
                           {rev.client_name}
                         </div>
                         {rev.package_name && (
@@ -1133,7 +1141,7 @@ export function CreatorDetailScreen() {
                           </div>
                         )}
                       </div>
-                    </div>
+                    </button>
 
                     <div className="flex flex-col items-end shrink-0">
                       <div className="flex items-center gap-0.5">
@@ -1239,6 +1247,12 @@ export function CreatorDetailScreen() {
         </div>
       </div>
       </div>
+
+      {/* Lightweight Reviewer Client Info Modal */}
+      <ReviewerProfileModal
+        review={selectedReviewer}
+        onClose={() => setSelectedReviewer(null)}
+      />
     </div>
   )
 }

@@ -48,8 +48,8 @@ export const CreatorCardLarge = memo(function CreatorCardLarge({ c, onOpen }: Cr
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1 text-[12px]">
             <Star size={11} className="fill-obsidian text-obsidian" />
-            <span className="font-semibold tnum">{rating}</span>
-            <span className="text-obsidian/50">({reviews})</span>
+            <span className="font-semibold tnum">{reviews > 0 ? Number(rating).toFixed(1) : 'New'}</span>
+            {reviews > 0 && <span className="text-obsidian/50">({reviews})</span>}
           </div>
           <div className="text-[11px] font-mono text-obsidian/60 tnum">from {inr(startingAt)}</div>
         </div>
