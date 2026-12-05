@@ -23,9 +23,10 @@ import {
   InboxScreen,
   MeScreen,
   FiltersScreen,
-  NotificationsScreen,
 } from '@/screens/StubScreens'
 import { SavedScreen } from '@/screens/SavedScreen'
+import { NotificationsScreen } from '@/screens/NotificationsScreen'
+import { useNotificationsRealtime } from '@/hooks/useNotifications'
 import { cn } from '@/utils'
 import { PUBLIC_SCREENS, NO_SHELL_SCREENS } from '@/types'
 import type { Tab, Screen } from '@/types'
@@ -33,17 +34,20 @@ import { useToast } from '@/components/ui/ToastNotification'
 import type { ApiErrorEvent } from '@/services/apiClient'
 
 const TAB_SCREENS: Screen[] = ['home', 'discover', 'inbox', 'me']
-const WIDE_SCREENS: Screen[] = ['home', 'discover', 'inbox', 'me', 'saved', 'campaigns', 'creator', 'booking', 'confirmed', 'bookingDetail', 'campaignDetail', 'bookings', 'compare', 'chat', 'calendar']
+const WIDE_SCREENS: Screen[] = ['home', 'discover', 'inbox', 'me', 'saved', 'notifications', 'campaigns', 'creator', 'booking', 'confirmed', 'bookingDetail', 'campaignDetail', 'bookings', 'compare', 'chat', 'calendar']
 
 export function App() {
-  const { screen, activeTab, isAuthed, isAuthLoading, isCreator, dispatch } = useAppStore(useShallow(s => ({
+  const { screen, activeTab, isAuthed, isAuthLoading, isCreator, supabaseUserId, dispatch } = useAppStore(useShallow(s => ({
     screen: s.screen,
     activeTab: s.activeTab,
     isAuthed: s.isAuthed,
     isAuthLoading: s.isAuthLoading,
     isCreator: s.isCreator,
+    supabaseUserId: s.supabaseUserId,
     dispatch: s.dispatch,
   })))
+
+  useNotificationsRealtime(isAuthed ? supabaseUserId : null)
 
   const { showError } = useToast()
   const isPublicScreen = PUBLIC_SCREENS.includes(screen)

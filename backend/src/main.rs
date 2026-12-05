@@ -3,6 +3,7 @@
 mod error;
 mod middleware;
 mod models;
+mod notifications;
 mod routes;
 mod state;
 mod constants;
@@ -95,7 +96,6 @@ pub fn create_app(app_state: AppState) -> Router {
         .nest("/api/media", routes::media::router())
         .nest("/api/payouts", routes::payouts::router())
         .nest("/api/reviews", routes::reviews::router())
-        .nest("/api/notifications", routes::notifications::router())
         .nest("/api/safety", routes::safety::router())
         .nest("/api/calendar", routes::calendar::router())
         .nest("/api/filters", routes::filters::router())

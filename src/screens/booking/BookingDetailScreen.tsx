@@ -104,7 +104,7 @@ export function BookingDetailScreen() {
   const bookingId = initialBooking?.id ? String(initialBooking.id) : ''
 
   // Live single-booking query with active polling for pending and confirmed (stops on completed/cancelled)
-  const { data: liveBooking } = useBooking(bookingId || null, {
+  const { data: liveBooking, isLoading: loadingBooking } = useBooking(bookingId || null, {
     refetchInterval: (query) => {
       const s = (query.state.data as any)?.status || (initialBooking?.status as string)
       if (s === 'pending' || s === 'pending_approval' || s === 'confirmed' || s === 'in_progress') return 5000
@@ -130,10 +130,11 @@ export function BookingDetailScreen() {
           setShowReviewModal(true)
         }
       }
-      if (liveBooking.status !== initialBooking?.status) {
+      if (initialBooking?.status && liveBooking.status !== initialBooking.status) {
         dispatch({
           type: 'OPEN_BOOKING',
           booking: { ...initialBooking, ...liveBooking } as any,
+          prevScreen: state.prevScreen ?? undefined,
         })
       }
     }
@@ -150,6 +151,7 @@ export function BookingDetailScreen() {
     dispatch({
       type: 'OPEN_BOOKING',
       booking: { ...initialBooking, ...updatedRow } as any,
+      prevScreen: state.prevScreen ?? undefined,
     })
   })
 
@@ -175,10 +177,11 @@ export function BookingDetailScreen() {
   const [verifyError, setVerifyError] = useState<string | null>(null)
   const [isLockedOut, setIsLockedOut] = useState<boolean>(false)
 
-  // ─── Cancel Booking Modal State ──────────────────────────────────────────
+  // ─── Cancel Booking Modal & Action State ─────────────────────────────────
   const [showCancelModal, setShowCancelModal] = useState(false)
   const [cancelReason, setCancelReason] = useState<string>('')
   const [cancelling, setCancelling] = useState(false)
+  const [processingAction, setProcessingAction] = useState(false)
 
   // ─── 24h SLA Countdown State ─────────────────────────────────────────────
   const bStatus = (b?.status as string) || 'pending'
@@ -212,6 +215,18 @@ export function BookingDetailScreen() {
     }, 30000)
     return () => clearInterval(timer)
   }, [createdAtStr, expiresAtStr, isPending])
+
+  if (!initialBooking?.status && loadingBooking && !liveBooking) {
+    return (
+      <div className="flex-1 flex flex-col bg-bone overflow-hidden min-h-0 h-full">
+        <SimpleHeader title="Booking details" onBack={() => dispatch({ type: 'BACK' })} />
+        <div className="flex-1 flex flex-col items-center justify-center p-8 text-obsidian/50 gap-2 bg-paper">
+          <Loader2 size={24} className="animate-spin" />
+          <span className="text-[12px] font-mono">Loading booking details…</span>
+        </div>
+      </div>
+    )
+  }
 
   if (!b) {
     return (
@@ -357,8 +372,6 @@ export function BookingDetailScreen() {
       setCancelling(false)
     }
   }
-
-  const [processingAction, setProcessingAction] = useState(false)
 
   const handleAcceptRequest = async () => {
     if (isExpired) {
@@ -931,7 +944,7 @@ export function BookingDetailScreen() {
       <ReviewModal
         isOpen={showReviewModal}
         bookingId={bookingId}
-        creatorId={(b?.creator_id as string) || (c?.id as string) || ''}
+        creatorId={(b?.creator_id as string) || ''}
         creatorName={creatorName}
         creatorAvatar={creatorAvatar}
         packageName={(b?.pkg as string) || (b?.pkg_name as string) || ''}

@@ -12,6 +12,7 @@ import { cn, formatIsoSlot12h, formatFallbackSession12h, isBookingRequestExpired
 import { apiClient } from '@/services/apiClient'
 import { useToast } from '@/components/ui/ToastNotification'
 import { useMyJobs } from '@/hooks/useBookings'
+import { useUnreadNotificationCount } from '@/hooks/useNotifications'
 
 function formatCardDate(isoString?: string | null): string | null {
   if (!isoString) return null
@@ -39,12 +40,14 @@ function getTimeRemaining(expiresAt?: string): string {
 
 export function CreatorPipelineHome() {
   const qc = useQueryClient()
+  const isAuthed = useAppStore(s => s.isAuthed)
   const crmTab = useAppStore(s => s.crmTab)
   const creatorBookings = useAppStore(s => s.creatorBookings)
   const dispatch = useAppStore(s => s.dispatch)
   const { showSuccess, showError } = useToast()
 
   const { data: dbJobs, isLoading } = useMyJobs()
+  const { data: unreadNotifCount = 0 } = useUnreadNotificationCount(isAuthed, 'creator')
 
   const tab = crmTab || 'requested'
   const [processingId, setProcessingId] = useState<string | null>(null)
@@ -162,8 +165,12 @@ export function CreatorPipelineHome() {
             <div className="font-display text-3xl tracking-tight leading-none mt-1">Your jobs</div>
           </div>
           <div className="flex items-center gap-2">
-            <button onClick={() => dispatch({ type: 'GO', screen: 'notifications' })} className="tap w-9 h-9 rounded-full bg-bone border border-line grid place-items-center relative">
-              <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-iris" />
+            <button onClick={() => dispatch({ type: 'GO', screen: 'notifications' })} className="tap w-9 h-9 rounded-full bg-bone border border-line grid place-items-center relative" aria-label="Notifications">
+              {unreadNotifCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 bg-iris text-paper text-[9px] font-bold rounded-full grid place-items-center">
+                  {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
+                </span>
+              )}
               <Bell size={17} className="text-obsidian/75" />
             </button>
           </div>

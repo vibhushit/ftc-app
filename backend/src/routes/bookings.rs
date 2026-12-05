@@ -261,22 +261,28 @@ async fn request_booking(
         return Err(AppError::BadRequest("You cannot book your own profile. Please use a client account to make a booking.".into()));
     }
 
-    // 1. Fetch real creator info
-    let creator_info = sqlx::query_as::<_, (String, Option<String>, i32)>(
+    // 1. Fetch real creator info (+ client name for notifications)
+    let creator_info = sqlx::query_as::<_, (String, Option<String>, i32, Option<String>)>(
         r#"
-        SELECT u.name, u.avatar_url, cp.starting_at
+        SELECT
+            u.name,
+            u.avatar_url,
+            cp.starting_at,
+            (SELECT name FROM users WHERE id = $2::uuid LIMIT 1) as client_name
         FROM creator_profiles cp
         JOIN users u ON u.id = cp.id
         WHERE cp.id = $1::uuid
         "#
     )
     .bind(creator_uuid)
+    .bind(consumer_uuid)
     .fetch_optional(pool)
     .await
     .map_err(|e| AppError::InternalServerError(format!("Failed to query creator: {}", e)))?
     .ok_or_else(|| AppError::NotFound("Creator not found in database".into()))?;
 
-    let (creator_name, creator_avatar, _starting_at) = creator_info;
+    let (creator_name, creator_avatar, _starting_at, client_name_opt) = creator_info;
+    let client_display_name = client_name_opt.unwrap_or_else(|| "A client".to_string());
 
     // 2. Fetch validated service package from PostgreSQL
     let service_row = if let Some(ref sid_str) = payload.service_id {
@@ -418,6 +424,18 @@ async fn request_booking(
     .map_err(|e| AppError::InternalServerError(format!("Failed to insert booking: {}", e)))?;
 
     tx.commit().await.map_err(|e| AppError::InternalServerError(format!("Failed to commit booking transaction: {}", e)))?;
+
+    crate::notifications::notify_user(
+        pool,
+        creator_uuid,
+        "booking",
+        "New Booking Request",
+        &format!("{} requested {} for {}.", client_display_name, matched_pkg_name, session_date.format("%d %b")),
+        Some("bookingDetail"),
+        Some(json!({ "booking_id": booking_id.to_string(), "role": "creator" })),
+        true,
+    )
+    .await;
 
     let session_time_formatted = session_time.format("%H:%M").to_string();
     let date_time_display = format!("{} {}", session_date.format("%Y-%m-%d"), session_time_formatted);
@@ -606,22 +624,38 @@ async fn accept_booking(
         }
     }
 
-    let rows_affected = sqlx::query(
+    let confirmed_info: Option<(uuid::Uuid, String, String)> = sqlx::query_as(
         r#"
-        UPDATE bookings
+        UPDATE bookings b
         SET status = 'confirmed', confirmed_at = now(), updated_at = now()
-        WHERE id = $1::uuid AND status = 'pending' AND (request_expires_at IS NULL OR request_expires_at > now())
+        WHERE b.id = $1::uuid AND b.status = 'pending' AND (b.request_expires_at IS NULL OR b.request_expires_at > now())
+        RETURNING
+            b.consumer_id,
+            COALESCE((SELECT name FROM users WHERE id = b.creator_id), 'Your creator'),
+            COALESCE((SELECT name FROM services WHERE id = b.service_id), 'booking')
         "#
     )
     .bind(booking_uuid)
-    .execute(pool)
+    .fetch_optional(pool)
     .await
-    .map_err(|e| AppError::InternalServerError(format!("Database update error: {}", e)))?
-    .rows_affected();
+    .map_err(|e| AppError::InternalServerError(format!("Database update error: {}", e)))?;
 
-    if rows_affected == 0 {
-        return Err(AppError::BadRequest("Booking is not in pending state or has expired".into()));
-    }
+    let (consumer_id, creator_name, pkg_name) = match confirmed_info {
+        Some(info) => info,
+        None => return Err(AppError::BadRequest("Booking is not in pending state or has expired".into())),
+    };
+
+    crate::notifications::notify_user(
+        pool,
+        consumer_id,
+        "booking",
+        "Booking Confirmed",
+        &format!("{} accepted your {} booking.", creator_name, pkg_name),
+        Some("bookingDetail"),
+        Some(json!({ "booking_id": id, "role": "client" })),
+        false,
+    )
+    .await;
 
     Ok(Json(json!({
         "success": true,
@@ -655,23 +689,38 @@ async fn decline_booking(
 
     let reason = payload.get("reason").and_then(|v| v.as_str()).unwrap_or("Creator is unavailable");
 
-    let rows_affected = sqlx::query(
+    let declined_info: Option<(uuid::Uuid, String)> = sqlx::query_as(
         r#"
-        UPDATE bookings
+        UPDATE bookings b
         SET status = 'cancelled', cancellation_reason = $2, updated_at = now()
-        WHERE id = $1::uuid AND status = 'pending'
+        WHERE b.id = $1::uuid AND b.status = 'pending'
+        RETURNING
+            b.consumer_id,
+            COALESCE((SELECT name FROM users WHERE id = b.creator_id), 'The creator')
         "#
     )
     .bind(booking_uuid)
     .bind(reason)
-    .execute(pool)
+    .fetch_optional(pool)
     .await
-    .map_err(|e| AppError::InternalServerError(format!("Database update error: {}", e)))?
-    .rows_affected();
+    .map_err(|e| AppError::InternalServerError(format!("Database update error: {}", e)))?;
 
-    if rows_affected == 0 {
-        return Err(AppError::BadRequest("Booking is not pending or does not exist".into()));
-    }
+    let (consumer_id, creator_name) = match declined_info {
+        Some(info) => info,
+        None => return Err(AppError::BadRequest("Booking is not pending or does not exist".into())),
+    };
+
+    crate::notifications::notify_user(
+        pool,
+        consumer_id,
+        "booking",
+        "Booking Request Declined",
+        &format!("{} couldn't take this booking. Any escrow hold has been released.", creator_name),
+        Some("bookingDetail"),
+        Some(json!({ "booking_id": id, "role": "client" })),
+        false,
+    )
+    .await;
 
     Ok(Json(json!({
         "success": true,
@@ -685,7 +734,7 @@ async fn decline_booking(
 // ─── 7. CANCEL BOOKING (REAL UPDATE) ─────────────────────────────────────────
 async fn cancel_booking(
     State(state): State<AppState>,
-    _headers: HeaderMap,
+    headers: HeaderMap,
     Path(id): Path<String>,
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, AppError> {
@@ -705,23 +754,47 @@ async fn cancel_booking(
     let booking_uuid = uuid::Uuid::parse_str(&id)
         .map_err(|_| AppError::BadRequest("Invalid booking UUID".into()))?;
 
-    let rows_affected = sqlx::query(
+    let cancelled_parties: Option<(uuid::Uuid, uuid::Uuid, String, String)> = sqlx::query_as(
         r#"
-        UPDATE bookings
+        UPDATE bookings b
         SET status = 'cancelled', cancelled_at = now(), cancellation_reason = $2, updated_at = now()
-        WHERE id = $1::uuid AND status::text NOT IN ('completed', 'cancelled')
+        WHERE b.id = $1::uuid AND b.status::text NOT IN ('completed', 'cancelled')
+        RETURNING
+            b.consumer_id,
+            b.creator_id,
+            COALESCE((SELECT name FROM users WHERE id = b.consumer_id), 'The client'),
+            COALESCE((SELECT name FROM users WHERE id = b.creator_id), 'The creator')
         "#
     )
     .bind(booking_uuid)
     .bind(reason)
-    .execute(pool)
+    .fetch_optional(pool)
     .await
-    .map_err(|e| AppError::InternalServerError(format!("Database update error: {}", e)))?
-    .rows_affected();
+    .map_err(|e| AppError::InternalServerError(format!("Database update error: {}", e)))?;
 
-    if rows_affected == 0 {
-        return Err(AppError::BadRequest("Booking cannot be cancelled or was not found".into()));
-    }
+    let (consumer_id, creator_id, consumer_name, creator_name) = match cancelled_parties {
+        Some(tuple) => tuple,
+        None => return Err(AppError::BadRequest("Booking cannot be cancelled or was not found".into())),
+    };
+
+    let caller_id = resolve_user_id(&headers).and_then(|s| uuid::Uuid::parse_str(&s).ok());
+    let (target_user, target_role, body) = if caller_id == Some(creator_id) {
+        (consumer_id, "client", format!("{} cancelled this booking.", creator_name))
+    } else {
+        (creator_id, "creator", format!("{} cancelled this booking.", consumer_name))
+    };
+
+    crate::notifications::notify_user(
+        pool,
+        target_user,
+        "booking",
+        "Booking Cancelled",
+        &body,
+        Some("bookingDetail"),
+        Some(json!({ "booking_id": id, "role": target_role })),
+        false,
+    )
+    .await;
 
     Ok(Json(json!({
         "success": true,
@@ -917,20 +990,37 @@ async fn verify_completion_otp(
     }
 
     // 4. Success -> Mark booking completed!
-    sqlx::query(
+    let completed_info: Option<(uuid::Uuid, String)> = sqlx::query_as(
         r#"
-        UPDATE bookings
+        UPDATE bookings b
         SET status = 'completed',
             completed_at = now(),
             completion_otp_hash = NULL,
             updated_at = now()
-        WHERE id = $1::uuid
+        WHERE b.id = $1::uuid
+        RETURNING
+            b.consumer_id,
+            COALESCE((SELECT name FROM users WHERE id = b.creator_id), 'your creator')
         "#
     )
     .bind(booking_uuid)
-    .execute(pool)
+    .fetch_optional(pool)
     .await
     .map_err(|e| AppError::InternalServerError(format!("Failed to complete booking: {}", e)))?;
+
+    if let Some((consumer_id, creator_name)) = completed_info {
+        crate::notifications::notify_user(
+            pool,
+            consumer_id,
+            "review",
+            "Booking Completed · Leave a Review",
+            &format!("Your booking with {} is complete. Tap to leave a review.", creator_name),
+            Some("bookingDetail"),
+            Some(json!({ "booking_id": id, "role": "client" })),
+            false,
+        )
+        .await;
+    }
 
     // TODO: Payment Phase - Release escrow balance to creator payout ledger
 
@@ -981,35 +1071,71 @@ async fn release_escrow(Path(id): Path<String>) -> Json<Value> {
 
 pub async fn sweep_expired_bookings(pool: &sqlx::PgPool) -> Result<u64, sqlx::Error> {
     // 1. Expire stale pending requests (24h SLA)
-    let p_affected = sqlx::query(
+    let p_rows: Vec<(uuid::Uuid, uuid::Uuid, String)> = sqlx::query_as(
         r#"
-        UPDATE bookings
+        UPDATE bookings b
         SET status = 'cancelled', cancellation_reason = '24-hour creator SLA expired', updated_at = now()
-        WHERE status = 'pending'
-          AND request_expires_at IS NOT NULL
-          AND request_expires_at < now()
+        WHERE b.status = 'pending'
+          AND b.request_expires_at IS NOT NULL
+          AND b.request_expires_at < now()
+        RETURNING
+            b.id,
+            b.consumer_id,
+            COALESCE((SELECT name FROM users WHERE id = b.creator_id), 'your creator')
         "#
     )
-    .execute(pool)
-    .await?
-    .rows_affected();
+    .fetch_all(pool)
+    .await?;
 
     // 2. Expire confirmed bookings whose session ended >48 hours ago without completion
-    let c_affected = sqlx::query(
+    let c_rows: Vec<(uuid::Uuid, uuid::Uuid, String)> = sqlx::query_as(
         r#"
-        UPDATE bookings
+        UPDATE bookings b
         SET status = 'cancelled', cancellation_reason = 'Wrap-up window expired (48h after session)', updated_at = now()
-        WHERE status = 'confirmed'
+        WHERE b.status = 'confirmed'
           AND (
-            (end_time IS NOT NULL AND end_time + interval '48 hours' < now())
-            OR (end_time IS NULL AND session_date IS NOT NULL AND session_date < current_date - interval '2 days')
+            (b.end_time IS NOT NULL AND b.end_time + interval '48 hours' < now())
+            OR (b.end_time IS NULL AND b.session_date IS NOT NULL AND b.session_date < current_date - interval '2 days')
           )
+        RETURNING
+            b.id,
+            b.consumer_id,
+            COALESCE((SELECT name FROM users WHERE id = b.creator_id), 'your creator')
         "#
     )
-    .execute(pool)
-    .await?
-    .rows_affected();
+    .fetch_all(pool)
+    .await?;
 
+    for (b_id, consumer_id, creator_name) in &p_rows {
+        crate::notifications::notify_user(
+            pool,
+            *consumer_id,
+            "booking",
+            "Booking Request Expired",
+            &format!("Your booking request with {} expired after 24 hours without a response.", creator_name),
+            Some("bookingDetail"),
+            Some(json!({ "booking_id": b_id.to_string(), "role": "client" })),
+            false,
+        )
+        .await;
+    }
+
+    for (b_id, consumer_id, creator_name) in &c_rows {
+        crate::notifications::notify_user(
+            pool,
+            *consumer_id,
+            "booking",
+            "Booking Wrap-Up Expired",
+            &format!("The 48-hour wrap-up window for your booking with {} has expired.", creator_name),
+            Some("bookingDetail"),
+            Some(json!({ "booking_id": b_id.to_string(), "role": "client" })),
+            false,
+        )
+        .await;
+    }
+
+    let p_affected = p_rows.len() as u64;
+    let c_affected = c_rows.len() as u64;
     let total = p_affected + c_affected;
     if total > 0 {
         tracing::info!("⏰ Sweep: {} pending expired, {} confirmed expired (>48h)", p_affected, c_affected);

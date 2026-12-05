@@ -593,18 +593,6 @@ export function CampaignsScreen() {
   )
 }
 
-export function NotificationsScreen() {
-  const dispatch = useAppStore(s => s.dispatch)
-  return (
-    <div className="flex-1 flex flex-col bg-bone p-5 overflow-hidden">
-      <div className="flex items-center gap-2 mb-4">
-        <button onClick={() => dispatch({ type: 'BACK' })}><ArrowLeft size={20} /></button>
-        <h1 className="font-display text-2xl">Notifications</h1>
-      </div>
-    </div>
-  )
-}
-
 export function ReviewsScreen() {
   const dispatch = useAppStore(s => s.dispatch)
   return (

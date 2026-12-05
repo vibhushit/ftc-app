@@ -7,6 +7,7 @@ import { DISCIPLINE_CONFIG } from '@/data/creators'
 import { inr } from '@/data/constants'
 import { CreatorPipelineHome } from './CreatorPipelineHome'
 import { useHomeCreators, useSavedCreators, useToggleFavorite } from '@/hooks/useCreators'
+import { useUnreadNotificationCount } from '@/hooks/useNotifications'
 import { useMyBookings } from '@/hooks/useBookings'
 import { ReviewModal } from '@/components/review/ReviewModal'
 import type { Creator } from '@/types/bindings'
@@ -18,6 +19,7 @@ export function HomeScreen() {
   const campaigns = useAppStore(s => s.campaigns)
   const userName = useAppStore(s => s.user?.name)
   const { data: savedCreators = [] } = useSavedCreators(isAuthed && !isCreator)
+  const { data: unreadNotifCount = 0 } = useUnreadNotificationCount(isAuthed && !isCreator, 'client')
   const toggleFavorite = useToggleFavorite()
   const savedIds = useMemo(() => new Set(savedCreators.map(s => s.creator_id)), [savedCreators])
   const savedCount = savedCreators.length
@@ -74,9 +76,13 @@ export function HomeScreen() {
                   </span>
                 )}
               </button>
-              <button onClick={() => dispatch({ type: 'GO', screen: 'notifications' })} className="tap w-10 h-10 rounded-full border border-line grid place-items-center relative cursor-pointer">
+              <button onClick={() => dispatch({ type: 'GO', screen: 'notifications' })} className="tap w-10 h-10 rounded-full border border-line grid place-items-center relative cursor-pointer" aria-label="Notifications">
                 <Bell size={18} />
-                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 bg-danger text-paper text-[9px] font-bold rounded-full grid place-items-center">3</span>
+                {unreadNotifCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 bg-danger text-paper text-[9px] font-bold rounded-full grid place-items-center">
+                    {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
+                  </span>
+                )}
               </button>
             </>
           )}
@@ -125,7 +131,7 @@ export function HomeScreen() {
                 </div>
                 <div className="min-w-0">
                   <div className="font-semibold text-[13px] text-amber-950 truncate">
-                    Your session with {pendingReviewBooking.creator?.name || pendingReviewBooking.creator_name || 'your creator'} is complete
+                    Your session with {pendingReviewBooking.creator?.name || 'your creator'} is complete
                   </div>
                   <p className="text-[11.5px] text-amber-900/70 truncate">
                     Tap to rate your experience and support their profile.

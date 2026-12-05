@@ -374,10 +374,10 @@ export interface AppState {
 }
 
 export type AppAction =
-  | { type: 'GO'; screen: Screen }
+  | { type: 'GO'; screen: Screen; prevScreen?: Screen }
   | { type: 'GO_TAB'; tab: Tab; viaMenu?: boolean }
   | { type: 'BACK' }
-  | { type: 'OPEN_CREATOR'; id: string }
+  | { type: 'OPEN_CREATOR'; id: string; prevScreen?: Screen }
   | { type: 'START_BOOKING'; draft: BookingDraft }
   | { type: 'CONFIRM_BOOKING'; booking: Booking }
   | { type: 'OPEN_BOOKING'; booking: Booking; prevScreen?: Screen }

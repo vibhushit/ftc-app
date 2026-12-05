@@ -52,7 +52,11 @@ const DEFAULT_STATE: AppState = {
 function reduce(state: AppState, action: AppAction): AppState {
   switch (action.type) {
     case 'GO':
-      return { ...state, prevScreen: state.screen, screen: action.screen }
+      return {
+        ...state,
+        prevScreen: action.prevScreen ?? (state.screen === action.screen ? state.prevScreen : state.screen),
+        screen: action.screen,
+      }
     case 'GO_TAB':
       return { ...state, prevScreen: state.screen, screen: TAB_SCREENS[action.tab], activeTab: action.tab, drillIntoTab: !!action.viaMenu }
     case 'BACK':
@@ -67,13 +71,24 @@ function reduce(state: AppState, action: AppAction): AppState {
         return { ...state, screen: prev, prevScreen: null, drillIntoTab: false }
       }
     case 'OPEN_CREATOR':
-      return { ...state, prevScreen: state.screen, screen: 'creator', selectedCreatorId: action.id, selectedClient: null }
+      return {
+        ...state,
+        prevScreen: action.prevScreen ?? (state.screen === 'creator' ? state.prevScreen : state.screen),
+        screen: 'creator',
+        selectedCreatorId: action.id,
+        selectedClient: null,
+      }
     case 'START_BOOKING':
       return { ...state, prevScreen: state.screen, screen: 'booking', selectedCreatorId: action.draft.creatorId, bookingDraft: action.draft }
     case 'CONFIRM_BOOKING':
       return { ...state, prevScreen: state.screen, screen: 'confirmed', lastBooking: action.booking }
     case 'OPEN_BOOKING':
-      return { ...state, prevScreen: action.prevScreen ?? state.screen, screen: 'bookingDetail', viewBooking: action.booking }
+      return {
+        ...state,
+        prevScreen: action.prevScreen ?? (state.screen === 'bookingDetail' ? state.prevScreen : state.screen),
+        screen: 'bookingDetail',
+        viewBooking: action.booking,
+      }
     case 'SET_LOCATION':
       return { ...state, userLoc: action.coords, locPerm: 'granted' }
     case 'DENY_LOCATION':

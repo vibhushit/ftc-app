@@ -138,11 +138,13 @@ async fn create_review(
     let mut tx = pool.begin().await
         .map_err(|e| AppError::InternalServerError(format!("Failed to begin transaction: {}", e)))?;
 
-    let review_id: uuid::Uuid = sqlx::query_scalar(
+    let (review_id, client_name): (uuid::Uuid, String) = sqlx::query_as(
         r#"
         INSERT INTO reviews (booking_id, creator_id, client_id, rating, comment, created_at, updated_at)
         VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
-        RETURNING id
+        RETURNING
+            id,
+            COALESCE((SELECT name FROM users WHERE id = $3), 'A client')
         "#
     )
     .bind(booking_uuid)
@@ -180,6 +182,18 @@ async fn create_review(
 
     tx.commit().await
         .map_err(|e| AppError::InternalServerError(format!("Failed to commit review: {}", e)))?;
+
+    crate::notifications::notify_user(
+        pool,
+        booking_creator_id,
+        "review",
+        "New Verified Review",
+        &format!("{} left you a {}-star verified review.", client_name, payload.rating),
+        Some("creator"),
+        Some(json!({ "creator_id": booking_creator_id.to_string(), "role": "creator" })),
+        false,
+    )
+    .await;
 
     tracing::info!("⭐ Review {} successfully submitted for creator {}", review_id, booking_creator_id);
 
